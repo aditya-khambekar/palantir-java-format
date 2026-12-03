@@ -96,9 +96,9 @@ public final class Main {
             throw new UsageException();
         }
 
-        // TODO(someone): update this to always use Style.PALANTIR
+        // --palantir selects the CS 314 fork style (Palantir wrapping, 100 columns, hygiene checks).
         JavaFormatterOptions options = JavaFormatterOptions.builder()
-                .style(parameters.aosp() ? Style.AOSP : parameters.palantirStyle() ? Style.PALANTIR : Style.GOOGLE)
+                .style(parameters.aosp() ? Style.AOSP : parameters.palantirStyle() ? Style.CS314 : Style.GOOGLE)
                 .build();
 
         if (parameters.stdin()) {

@@ -23,7 +23,8 @@ import java.util.Objects;
 
 /** Configuration options for the formatting style. */
 enum UiFormatterStyle {
-    PALANTIR("Default Palantir Java style", Style.PALANTIR),
+    CS314("CS 314 style", Style.CS314),
+    PALANTIR("Palantir Java style", Style.PALANTIR),
     ;
 
     private final String description;

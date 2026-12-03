@@ -32,6 +32,12 @@ public final class JavaFormatterOptions {
         /** The default Palantir Java Style configuration. */
         PALANTIR(2, 120),
 
+        /**
+         * Palantir wrapping and 4-space indentation with the CS 314 column limit. Hygiene rewrites and checks run only
+         * for this style.
+         */
+        CS314(2, 100),
+
         /** The default Google Java Style configuration. */
         GOOGLE(1, 100),
 
@@ -112,7 +118,9 @@ public final class JavaFormatterOptions {
         }
 
         public JavaFormatterOptions build() {
-            return new JavaFormatterOptions(style, formatJavadoc);
+            // CS 314 limits every line, including javadoc, to 100 characters.
+            boolean javadoc = formatJavadoc || style == Style.CS314;
+            return new JavaFormatterOptions(style, javadoc);
         }
     }
 }
