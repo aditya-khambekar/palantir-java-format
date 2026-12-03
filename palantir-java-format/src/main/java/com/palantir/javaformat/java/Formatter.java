@@ -266,6 +266,9 @@ public final class Formatter {
      * Style Guide - 3.3.3 Import ordering and spacing</a>
      */
     public String formatSourceAndFixImports(String input) throws FormatterException {
+        if (options.style() == JavaFormatterOptions.Style.CS314) {
+            input = Cs314Rewriter.rewrite(input);
+        }
         input = ImportOrderer.reorderImports(input, options.style());
         input = RemoveUnusedImports.removeUnusedImports(input);
         String formatted = formatSource(input);
@@ -296,7 +299,7 @@ public final class Formatter {
      * @throws FormatterException if the input string cannot be parsed
      */
     public String formatSource(String input, Collection<Range<Integer>> characterRanges) throws FormatterException {
-        return Utils.applyReplacements(input, getFormatReplacements(input, characterRanges));
+        return Utils.applyReplacements(input, prettyPrintReplacements(input, characterRanges));
     }
 
     /**
@@ -308,6 +311,26 @@ public final class Formatter {
      * @throws FormatterException if the input string cannot be parsed
      */
     public ImmutableList<Replacement> getFormatReplacements(String input, Collection<Range<Integer>> characterRanges)
+            throws FormatterException {
+        if (options.style() == JavaFormatterOptions.Style.CS314 && coversWholeFile(input, characterRanges)) {
+            String formatted = formatSourceAndFixImports(input);
+            if (formatted.equals(input)) {
+                return ImmutableList.of();
+            }
+            return ImmutableList.of(Replacement.create(0, input.length(), formatted));
+        }
+        return prettyPrintReplacements(input, characterRanges);
+    }
+
+    private static boolean coversWholeFile(String input, Collection<Range<Integer>> characterRanges) {
+        if (characterRanges.size() != 1) {
+            return false;
+        }
+        Range<Integer> range = characterRanges.iterator().next();
+        return range.lowerEndpoint() <= 0 && range.upperEndpoint() >= input.length();
+    }
+
+    private ImmutableList<Replacement> prettyPrintReplacements(String input, Collection<Range<Integer>> characterRanges)
             throws FormatterException {
         JavaInput javaInput = new JavaInput(input);
 

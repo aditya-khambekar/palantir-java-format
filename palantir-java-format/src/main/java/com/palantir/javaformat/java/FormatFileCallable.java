@@ -81,6 +81,11 @@ class FormatFileCallable implements Callable<String> {
     }
 
     private String formatFile(Formatter formatter) throws FormatterException {
+        boolean wholeFile =
+                !parameters.isSelection() && parameters.characterRanges().isEmpty();
+        if (wholeFile && options.style() == JavaFormatterOptions.Style.CS314) {
+            return formatter.formatSourceAndFixImports(input);
+        }
         String formatted = formatter.formatSource(input, characterRanges(input).asRanges());
         formatted = fixImports(formatted);
         if (parameters.reflowLongStrings()) {
