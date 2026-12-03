@@ -23,6 +23,7 @@ import com.google.common.collect.RangeSet;
 import com.google.common.collect.TreeRangeSet;
 import com.palantir.javaformat.Utils;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -35,6 +36,7 @@ class FormatFileCallable implements Callable<String> {
     private final String input;
     private final CommandLineOptions parameters;
     private final JavaFormatterOptions options;
+    private final List<String> diagnostics = new ArrayList<>();
 
     public FormatFileCallable(CommandLineOptions parameters, String input, JavaFormatterOptions options) {
         this.input = input;
@@ -42,10 +44,17 @@ class FormatFileCallable implements Callable<String> {
         this.options = options;
     }
 
+    /** CS 314 hygiene findings for the formatted output. Empty until {@link #call()} finishes. */
+    List<String> diagnostics() {
+        return diagnostics;
+    }
+
     @Override
     public String call() throws FormatterException {
         if (parameters.fixImportsOnly()) {
-            return fixImports(input);
+            String fixed = fixImports(input);
+            recordHygiene(fixed);
+            return fixed;
         }
 
         Formatter formatter = Formatter.createFormatter(options);
@@ -69,7 +78,18 @@ class FormatFileCallable implements Callable<String> {
                 return writeFormatReplacements(replacements);
             }
         }
-        return formatFile(formatter);
+        String formatted = formatFile(formatter);
+        recordHygiene(formatted);
+        return formatted;
+    }
+
+    private void recordHygiene(String formatted) {
+        if (options.style() != JavaFormatterOptions.Style.CS314 || parameters.outputReplacements()) {
+            return;
+        }
+        for (Cs314Diagnostic diagnostic : Cs314Checker.check(formatted)) {
+            diagnostics.add(diagnostic.toString());
+        }
     }
 
     String writeFormatReplacements(List<Replacement> replacements) throws FormatterException {

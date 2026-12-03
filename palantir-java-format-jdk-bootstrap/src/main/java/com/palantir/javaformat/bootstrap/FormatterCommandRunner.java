@@ -56,6 +56,11 @@ final class FormatterCommandRunner {
                 // In this case, we just want to silently do nothing and not surface an error to e.g. Intellij.
                 return Optional.empty();
             }
+            // CS 314 hygiene findings are reported on stderr and the process exits non-zero, but the
+            // formatted source is still written. IDE formatting should apply that source.
+            if (!stdout.isEmpty()) {
+                return Optional.of(stdout);
+            }
             throw new IOException(getErrorMessage(command, workingDirectory, stdout, stderr));
         }
 

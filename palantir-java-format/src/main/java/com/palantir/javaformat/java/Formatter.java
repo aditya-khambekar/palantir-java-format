@@ -322,6 +322,17 @@ public final class Formatter {
         return prettyPrintReplacements(input, characterRanges);
     }
 
+    /**
+     * Structural hygiene findings for {@link JavaFormatterOptions.Style#CS314}. Empty for every other style. Rewrites
+     * are not repeated here; callers should pass already-formatted source.
+     */
+    public ImmutableList<Cs314Diagnostic> checkCs314(String source) {
+        if (options.style() != JavaFormatterOptions.Style.CS314) {
+            return ImmutableList.of();
+        }
+        return Cs314Checker.check(source);
+    }
+
     private static boolean coversWholeFile(String input, Collection<Range<Integer>> characterRanges) {
         if (characterRanges.size() != 1) {
             return false;

@@ -114,6 +114,7 @@ public final class Main {
         ExecutorService executorService = Executors.newFixedThreadPool(numThreads);
 
         Map<Path, String> inputs = new LinkedHashMap<>();
+        Map<Path, FormatFileCallable> callables = new LinkedHashMap<>();
         Map<Path, Future<String>> results = new LinkedHashMap<>();
         boolean allOk = true;
 
@@ -127,7 +128,9 @@ public final class Main {
             try {
                 input = new String(Files.readAllBytes(path), UTF_8);
                 inputs.put(path, input);
-                results.put(path, executorService.submit(new FormatFileCallable(parameters, input, options)));
+                FormatFileCallable callable = new FormatFileCallable(parameters, input, options);
+                callables.put(path, callable);
+                results.put(path, executorService.submit(callable));
             } catch (IOException e) {
                 errWriter.println(fileName + ": could not read file: " + e.getMessage());
                 allOk = false;
@@ -162,6 +165,10 @@ public final class Main {
             if (changed && parameters.setExitIfChanged()) {
                 allOk = false;
             }
+            for (String diagnostic : Objects.requireNonNull(callables.get(path)).diagnostics()) {
+                errWriter.println(path + ":" + diagnostic);
+                allOk = false;
+            }
             if (parameters.inPlace()) {
                 if (!changed) {
                     continue; // preserve original file
@@ -194,9 +201,14 @@ public final class Main {
         String stdinFilename = parameters.assumeFilename().orElse(STDIN_FILENAME);
         boolean ok = true;
         try {
-            String output = new FormatFileCallable(parameters, input, options).call();
+            FormatFileCallable callable = new FormatFileCallable(parameters, input, options);
+            String output = callable.call();
             boolean changed = !input.equals(output);
             if (changed && parameters.setExitIfChanged()) {
+                ok = false;
+            }
+            for (String diagnostic : callable.diagnostics()) {
+                errWriter.println(stdinFilename + ":" + diagnostic);
                 ok = false;
             }
             if (parameters.dryRun()) {
