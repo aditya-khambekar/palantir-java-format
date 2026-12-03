@@ -1,0 +1,407 @@
+/*
+ * (c) Copyright 2026 Palantir Technologies Inc. All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.palantir.javaformat.java;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Range;
+import com.palantir.javaformat.Utils;
+import com.palantir.javaformat.java.JavaFormatterOptions.Style;
+import java.io.ByteArrayInputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+
+public class Cs314FormatterTest {
+    private final Formatter formatter = Formatter.createFormatter(
+            JavaFormatterOptions.builder().style(Style.CS314).build());
+
+    @Test
+    public void styleKeepsPalantirIndentAndUsesOneHundredColumns() {
+        JavaFormatterOptions options =
+                JavaFormatterOptions.builder().style(Style.CS314).build();
+        JavaFormatterOptions palantir =
+                JavaFormatterOptions.builder().style(Style.PALANTIR).build();
+
+        assertThat(options.maxLineLength()).isEqualTo(100);
+        assertThat(options.indentationMultiplier()).isEqualTo(2);
+        assertThat(options.formatJavadoc()).isTrue();
+        assertThat(palantir.maxLineLength()).isEqualTo(120);
+        assertThat(palantir.formatJavadoc()).isFalse();
+    }
+
+    @Test
+    public void insertsBracesAndStaysAtFourSpaces() throws Exception {
+        String formatted = format("""
+            // Course header.
+            class Sample {
+              // Leaves when the flag is set.
+              void run(boolean ready) {
+                if (ready)
+                  go();
+              }
+
+              // Marks the work done.
+              void go() {}
+            }
+            """);
+
+        assertThat(formatted).contains("    void run(boolean ready) {");
+        assertThat(formatted).contains("        if (ready) {");
+        assertThat(formatted).contains("            go();");
+        assertThat(diagnostics(formatted)).isEmpty();
+    }
+
+    @Test
+    public void wrapsLinesAtOneHundredColumns() throws Exception {
+        StringBuilder sum = new StringBuilder("1");
+        for (int i = 0; i < 40; i++) {
+            sum.append(" + 1");
+        }
+        String formatted = format("""
+            // Course header.
+            class Sample {
+                // Adds the ones.
+                int total() {
+                    return %s;
+                }
+            }
+            """.formatted(sum));
+
+        for (String line : formatted.split("\n", -1)) {
+            assertThat(line.length()).isLessThanOrEqualTo(100);
+        }
+        assertThat(formatted).contains(" + 1");
+    }
+
+    @Test
+    public void removesPackageStatement() throws Exception {
+        String formatted = format("""
+            // Course header.
+            package demo;
+
+            class Sample {
+                // Stores nothing.
+                void run() {}
+            }
+            """);
+
+        assertThat(formatted).doesNotContain("package ");
+        assertThat(formatted).contains("class Sample {");
+        assertThat(diagnostics(formatted)).isEmpty();
+    }
+
+    @Test
+    public void expandsJdkStarImport() throws Exception {
+        String formatted = format("""
+            // Course header.
+            import java.util.*;
+
+            class Sample {
+                // Returns the names.
+                List<String> names() {
+                    return null;
+                }
+            }
+            """);
+
+        assertThat(formatted).contains("import java.util.List;");
+        assertThat(formatted).doesNotContain("import java.util.*;");
+        assertThat(diagnostics(formatted)).isEmpty();
+    }
+
+    @Test
+    public void rewritesBooleanZen() throws Exception {
+        String formatted = format("""
+            // Course header.
+            class Sample {
+                // Chooses the flag.
+                boolean choose(boolean value) {
+                    if (value == true) return true; else return false;
+                }
+            }
+            """);
+
+        assertThat(formatted).contains("return value;");
+        assertThat(formatted).doesNotContain("== true");
+        assertThat(formatted).doesNotContain("return true;");
+        assertThat(diagnostics(formatted)).isEmpty();
+    }
+
+    @Test
+    public void dropsElseAfterThrow() throws Exception {
+        String formatted = format("""
+            // Course header.
+            class Sample {
+                // Rejects a negative value.
+                int normalize(int value) {
+                    if (value < 0) throw new IllegalArgumentException();
+                    else value = 0;
+                    return value;
+                }
+            }
+            """);
+
+        assertThat(formatted).contains("throw new IllegalArgumentException();");
+        assertThat(formatted).contains("value = 0;");
+        assertThat(formatted).doesNotContain("else");
+        assertThat(diagnostics(formatted)).isEmpty();
+    }
+
+    @Test
+    public void hoistsConstantFieldsAndReportsUnsafeOnes() throws Exception {
+        String hoisted = format("""
+            // Course header.
+            class Sample {
+                // Sets the count.
+                void run() {
+                    count = 1;
+                }
+
+                private int count;
+            }
+            """);
+        assertThat(hoisted.indexOf("private int count")).isLessThan(hoisted.indexOf("void run"));
+        assertThat(diagnostics(hoisted)).isEmpty();
+
+        String unsafe = format("""
+            // Course header.
+            class Sample {
+                // Reads the values.
+                void run() {
+                    values[0] = 1;
+                }
+
+                private int[] values = new int[] {0};
+            }
+            """);
+        assertThat(unsafe.indexOf("void run")).isLessThan(unsafe.indexOf("private int[] values"));
+        assertThat(diagnostics(unsafe)).contains("field should be declared before methods");
+    }
+
+    @Test
+    public void insertsDiamondWhenTheTargetTypeIsGeneric() throws Exception {
+        String formatted = format("""
+            // Course header.
+            import java.util.ArrayList;
+            import java.util.List;
+
+            class Sample {
+                // Builds the names.
+                List<String> names() {
+                    List<String> items = new ArrayList();
+                    return items;
+                }
+            }
+            """);
+
+        assertThat(formatted).contains("new ArrayList<>()");
+        assertThat(formatted).doesNotContain("new ArrayList()");
+        assertThat(diagnostics(formatted)).isEmpty();
+    }
+
+    @Test
+    public void replacesVarWithAttributedTypes() throws Exception {
+        String formatted = format("""
+            // Course header.
+            import java.util.ArrayList;
+
+            class Sample {
+                // Stores the doubled value and the items.
+                void run() {
+                    int value = 1;
+                    var doubled = value * 2;
+                    var items = new ArrayList<String>();
+                    doubled = items.size();
+                }
+            }
+            """);
+
+        assertThat(formatted).contains("int doubled = value * 2;");
+        assertThat(formatted).contains("ArrayList<String> items = new ArrayList<String>();");
+        assertThat(formatted).doesNotContain("var ");
+        assertThat(diagnostics(formatted)).isEmpty();
+    }
+
+    @Test
+    public void reportsBreakLengthMagicCommentAndLambda() throws Exception {
+        String broken = format("""
+            // Course header.
+            class Sample {
+                // Stops immediately.
+                void run() {
+                    while (true) {
+                        break;
+                    }
+                }
+            }
+            """);
+        assertThat(diagnostics(broken)).contains("break is not allowed");
+
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < 26; i++) {
+            body.append("        int value").append(i).append(" = 0;\n");
+        }
+        String lengthy = format("// Course header.\nclass Sample {\n    // Fills the locals.\n    void run() {\n"
+                + body
+                + "    }\n}\n");
+        assertThat(diagnostics(lengthy)).contains("method is longer than 25 lines");
+
+        String magic = format("""
+            // Course header.
+            class Sample {
+                // Stores five.
+                void run() {
+                    int value = 5;
+                }
+            }
+            """);
+        assertThat(diagnostics(magic)).contains("magic number 5");
+
+        String uncommented = format("""
+            // Course header.
+            class Sample {
+                void run() {}
+            }
+            """);
+        assertThat(diagnostics(uncommented)).contains("method is missing a comment");
+
+        String lambda = format("""
+            // Course header.
+            class Sample {
+                // Builds a task.
+                void run() {
+                    Runnable task = () -> System.out.println(1);
+                    task.run();
+                }
+            }
+            """);
+        assertThat(lambda).contains("->");
+        assertThat(diagnostics(lambda)).contains("lambda expressions are not allowed");
+    }
+
+    @Test
+    public void partialRangeDoesNotRewrite() throws Exception {
+        String input = """
+            package demo;
+
+            class Sample {
+                void run() {
+                    if (ready)
+                        go();
+                }
+
+                void go() {}
+            }
+            """;
+        String formatted = Utils.applyReplacements(
+                input, formatter.getFormatReplacements(input, ImmutableList.of(Range.closedOpen(40, 80))));
+
+        assertThat(formatted).contains("package demo;");
+        assertThat(formatted).contains("if (ready)");
+    }
+
+    @Test
+    public void palantirStyleDoesNotApplyHygieneRewrites() throws Exception {
+        Formatter palantir = Formatter.createFormatter(
+                JavaFormatterOptions.builder().style(Style.PALANTIR).build());
+        String input = """
+            package demo;
+
+            class Sample {
+                void run() {
+                    if (ready)
+                        go();
+                }
+            }
+            """;
+
+        assertThat(palantir.formatSourceAndFixImports(input)).contains("package demo;");
+        assertThat(palantir.checkCs314(input)).isEmpty();
+    }
+
+    @Test
+    public void formatsTheBootstrapSample() throws Exception {
+        Path input = Path.of("../palantir-java-format-jdk-bootstrap/src/test/resources/format.input");
+        Path output = Path.of("../palantir-java-format-jdk-bootstrap/src/test/resources/format.output");
+        String formatted = format(Files.readString(input));
+        assertThat(Files.readString(output)).isEqualTo(formatted);
+    }
+
+    @Test
+    public void commandLineExitsNonZeroWhenDiagnosticsRemain() throws Exception {
+        String input = """
+            // Course header.
+            class Sample {
+                // Stops immediately.
+                void run() {
+                    while (true) {
+                        break;
+                    }
+                }
+            }
+            """;
+        StringWriter out = new StringWriter();
+        StringWriter err = new StringWriter();
+        Main main = new Main(
+                new PrintWriter(out, true),
+                new PrintWriter(err, true),
+                new ByteArrayInputStream(input.getBytes(UTF_8)));
+
+        assertThat(main.format("--palantir", "-")).isEqualTo(1);
+        assertThat(err.toString()).contains("break is not allowed");
+        assertThat(out.toString()).contains("break;");
+
+        String clean = """
+            // Course header.
+            class Sample {
+                // Does nothing.
+                void run() {}
+            }
+            """;
+        StringWriter cleanOut = new StringWriter();
+        StringWriter cleanErr = new StringWriter();
+        Main cleanMain = new Main(
+                new PrintWriter(cleanOut, true),
+                new PrintWriter(cleanErr, true),
+                new ByteArrayInputStream(clean.getBytes(UTF_8)));
+        assertThat(cleanMain.format("--palantir", "-")).isEqualTo(0);
+        assertThat(cleanErr.toString()).isEmpty();
+    }
+
+    private String format(String input) throws FormatterException {
+        String once = formatter.formatSourceAndFixImports(input);
+        String twice = formatter.formatSourceAndFixImports(once);
+        assertThat(twice).isEqualTo(once);
+        return once;
+    }
+
+    private String diagnostics(String source) {
+        StringBuilder builder = new StringBuilder();
+        for (Cs314Diagnostic diagnostic : formatter.checkCs314(source)) {
+            if (builder.length() > 0) {
+                builder.append('\n');
+            }
+            builder.append(diagnostic.toString());
+        }
+        return builder.toString();
+    }
+}
