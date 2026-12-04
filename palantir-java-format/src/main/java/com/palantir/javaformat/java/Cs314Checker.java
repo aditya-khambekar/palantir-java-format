@@ -33,6 +33,7 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.PrimitiveTypeTree;
 import com.sun.source.tree.ReturnTree;
+import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.UnaryTree;
@@ -40,6 +41,7 @@ import com.sun.source.tree.UnionTypeTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.TreeScanner;
 import com.sun.tools.javac.tree.JCTree.JCCompilationUnit;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -61,6 +63,7 @@ final class Cs314Checker {
     private static final Pattern POST = Pattern.compile("\\bpost\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern PARAM = Pattern.compile("@param\\b");
     private static final Pattern TODO = Pattern.compile("\\b(TODO|FIXME)\\b", Pattern.CASE_INSENSITIVE);
+    private static final String CHECK_MARKER = "CS314F: On";
     private static final Set<String> ONE_LETTER = ImmutableSet.of("i", "j", "k", "r", "c", "x", "y");
     private static final Set<String> BAD_CATCH = ImmutableSet.of(
             "ArrayIndexOutOfBoundsException",
@@ -76,13 +79,142 @@ final class Cs314Checker {
         if (unit == null) {
             return ImmutableList.of(Cs314Diagnostic.create("could not parse source"));
         }
+        int[][] checked = checkedSpans(source, unit);
         List<Cs314Diagnostic> diagnostics = new ArrayList<>();
-        if (!hasFileHeader(source)) {
+        int headerAt = 0;
+        while (headerAt < source.length() && Character.isWhitespace(source.charAt(headerAt))) {
+            headerAt++;
+        }
+        if (isChecked(checked, headerAt) && !hasFileHeader(source)) {
             diagnostics.add(Cs314Diagnostic.create(1, "file is missing a header comment"));
         }
-        scanComments(source, diagnostics);
-        new Visitor(source, unit, diagnostics).scan(unit, null);
+        scanComments(source, diagnostics, checked);
+        new Visitor(source, unit, diagnostics, checked).scan(unit, null);
         return ImmutableList.copyOf(diagnostics);
+    }
+
+    /**
+     * A {@code CS314F: On} comment checks the next class, method, or statement, through the end of that construct.
+     * Everywhere else, hygiene findings stay off. Formatting is unchanged.
+     */
+    private static int[][] checkedSpans(String source, JCCompilationUnit unit) {
+        List<Integer> commentEnds = checkedCommentEnds(source);
+        if (commentEnds.isEmpty()) {
+            return new int[0][];
+        }
+        List<Tree> candidates = new ArrayList<>();
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void scan(Tree tree, Void unused) {
+                if (tree instanceof StatementTree || tree instanceof MethodTree) {
+                    candidates.add(tree);
+                }
+                return super.scan(tree, null);
+            }
+        }.scan(unit, null);
+
+        List<int[]> spans = new ArrayList<>();
+        for (int commentEnd : commentEnds) {
+            Tree match = null;
+            int matchStart = Integer.MAX_VALUE;
+            int matchEnd = -1;
+            for (Tree candidate : candidates) {
+                int start = Cs314Trees.start(candidate);
+                int end = Cs314Trees.end(candidate, unit);
+                if (start < commentEnd || end <= start || !onlyCommentsAndWhitespace(source, commentEnd, start)) {
+                    continue;
+                }
+                if (start < matchStart || (start == matchStart && end > matchEnd)) {
+                    match = candidate;
+                    matchStart = start;
+                    matchEnd = end;
+                }
+            }
+            if (match != null) {
+                spans.add(new int[] {commentEnd, matchEnd});
+            }
+        }
+        return spans.toArray(new int[spans.size()][]);
+    }
+
+    private static List<Integer> checkedCommentEnds(String source) {
+        List<Integer> ends = new ArrayList<>();
+        int index = 0;
+        while (index < source.length()) {
+            char current = source.charAt(index);
+            if (current == '"' || current == '\'') {
+                index = skipLiteral(source, index);
+                continue;
+            }
+            if (current == '/' && index + 1 < source.length() && source.charAt(index + 1) == '/') {
+                int end = source.indexOf('\n', index);
+                if (end < 0) {
+                    end = source.length();
+                }
+                if (source.substring(index + 2, end).contains(CHECK_MARKER)) {
+                    ends.add(end);
+                }
+                index = end;
+                continue;
+            }
+            if (current == '/' && index + 1 < source.length() && source.charAt(index + 1) == '*') {
+                int end = source.indexOf("*/", index + 2);
+                if (end < 0) {
+                    end = source.length();
+                } else {
+                    end += 2;
+                }
+                if (source.substring(index + 2, end).contains(CHECK_MARKER)) {
+                    ends.add(end);
+                }
+                index = end;
+                continue;
+            }
+            index++;
+        }
+        return ends;
+    }
+
+    private static boolean onlyCommentsAndWhitespace(String source, int from, int to) {
+        int index = from;
+        while (index < to) {
+            char current = source.charAt(index);
+            if (Character.isWhitespace(current)) {
+                index++;
+                continue;
+            }
+            if (current == '/' && index + 1 < to && source.charAt(index + 1) == '/') {
+                int end = source.indexOf('\n', index);
+                if (end < 0 || end > to) {
+                    return end < 0 || end == to;
+                }
+                index = end;
+                continue;
+            }
+            if (current == '/' && index + 1 < to && source.charAt(index + 1) == '*') {
+                int end = source.indexOf("*/", index + 2);
+                if (end < 0) {
+                    return false;
+                }
+                end += 2;
+                if (end > to) {
+                    return false;
+                }
+                index = end;
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean isChecked(int[][] spans, int offset) {
+        for (int[] span : spans) {
+            if (offset >= span[0] && offset < span[1]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasFileHeader(String source) {
@@ -93,7 +225,7 @@ final class Cs314Checker {
         return source.startsWith("//", index) || source.startsWith("/*", index);
     }
 
-    private static void scanComments(String source, List<Cs314Diagnostic> diagnostics) {
+    private static void scanComments(String source, List<Cs314Diagnostic> diagnostics, int[][] checked) {
         int line = 1;
         int lineStart = 0;
         int index = 0;
@@ -115,10 +247,10 @@ final class Cs314Checker {
                     end = source.length();
                 }
                 String text = source.substring(index, end);
-                if (end - lineStart > 100) {
+                if (end - lineStart > 100 && isChecked(checked, lineStart)) {
                     diagnostics.add(Cs314Diagnostic.create(line, "line comment exceeds 100 characters"));
                 }
-                checkCommentBody(text.substring(2), line, diagnostics);
+                checkCommentBody(text.substring(2), line, index, diagnostics, checked);
                 index = end;
                 continue;
             }
@@ -131,7 +263,7 @@ final class Cs314Checker {
                     end += 2;
                 }
                 String text = source.substring(index, end);
-                checkCommentBody(text, startLine, diagnostics);
+                checkCommentBody(text, startLine, index, diagnostics, checked);
                 for (int cursor = index; cursor < end; cursor++) {
                     if (source.charAt(cursor) == '\n') {
                         line++;
@@ -145,8 +277,10 @@ final class Cs314Checker {
                             .startsWith("import")
                     && current == 'j'
                     && source.startsWith("java.util.concurrent", index)) {
-                diagnostics.add(
-                        Cs314Diagnostic.create(line, "fully qualified java.util.concurrent type is not allowed"));
+                if (isChecked(checked, index)) {
+                    diagnostics.add(
+                            Cs314Diagnostic.create(line, "fully qualified java.util.concurrent type is not allowed"));
+                }
                 index += "java.util.concurrent".length();
                 continue;
             }
@@ -154,7 +288,11 @@ final class Cs314Checker {
         }
     }
 
-    private static void checkCommentBody(String body, int line, List<Cs314Diagnostic> diagnostics) {
+    private static void checkCommentBody(
+            String body, int line, int offset, List<Cs314Diagnostic> diagnostics, int[][] checked) {
+        if (!isChecked(checked, offset)) {
+            return;
+        }
         if (TODO.matcher(body).find()) {
             diagnostics.add(Cs314Diagnostic.create(line, "TODO comments are not allowed"));
         }
@@ -226,12 +364,14 @@ final class Cs314Checker {
         private final String source;
         private final JCCompilationUnit unit;
         private final List<Cs314Diagnostic> diagnostics;
+        private final int[][] checked;
         private final Deque<Boolean> voidMethods = new ArrayDeque<>();
 
-        private Visitor(String source, JCCompilationUnit unit, List<Cs314Diagnostic> diagnostics) {
+        private Visitor(String source, JCCompilationUnit unit, List<Cs314Diagnostic> diagnostics, int[][] checked) {
             this.source = source;
             this.unit = unit;
             this.diagnostics = diagnostics;
+            this.checked = checked;
         }
 
         @Override
@@ -622,7 +762,11 @@ final class Cs314Checker {
         }
 
         private void diag(Tree tree, String message) {
-            diagnostics.add(Cs314Diagnostic.create(Cs314Trees.line(unit, Cs314Trees.start(tree)), message));
+            int start = Cs314Trees.start(tree);
+            if (!isChecked(checked, start)) {
+                return;
+            }
+            diagnostics.add(Cs314Diagnostic.create(Cs314Trees.line(unit, start), message));
         }
     }
 

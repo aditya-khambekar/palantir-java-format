@@ -53,6 +53,7 @@ public class Cs314FormatterTest {
     public void insertsBracesAndStaysAtFourSpaces() throws Exception {
         String formatted = format("""
             // Course header.
+            // CS314F: On
             class Sample {
               // Leaves when the flag is set.
               void run(boolean ready) {
@@ -79,6 +80,7 @@ public class Cs314FormatterTest {
         }
         String formatted = format("""
             // Course header.
+            // CS314F: On
             class Sample {
                 // Adds the ones.
                 int total() {
@@ -99,6 +101,7 @@ public class Cs314FormatterTest {
             // Course header.
             package demo;
 
+            // CS314F: On
             class Sample {
                 // Stores nothing.
                 void run() {}
@@ -116,6 +119,7 @@ public class Cs314FormatterTest {
             // Course header.
             import java.util.*;
 
+            // CS314F: On
             class Sample {
                 // Returns the names.
                 List<String> names() {
@@ -133,6 +137,7 @@ public class Cs314FormatterTest {
     public void rewritesBooleanZen() throws Exception {
         String formatted = format("""
             // Course header.
+            // CS314F: On
             class Sample {
                 // Chooses the flag.
                 boolean choose(boolean value) {
@@ -151,6 +156,7 @@ public class Cs314FormatterTest {
     public void dropsElseAfterThrow() throws Exception {
         String formatted = format("""
             // Course header.
+            // CS314F: On
             class Sample {
                 // Rejects a negative value.
                 int normalize(int value) {
@@ -171,6 +177,7 @@ public class Cs314FormatterTest {
     public void hoistsConstantFieldsAndReportsUnsafeOnes() throws Exception {
         String hoisted = format("""
             // Course header.
+            // CS314F: On
             class Sample {
                 // Sets the count.
                 void run() {
@@ -185,6 +192,7 @@ public class Cs314FormatterTest {
 
         String unsafe = format("""
             // Course header.
+            // CS314F: On
             class Sample {
                 // Reads the values.
                 void run() {
@@ -205,6 +213,7 @@ public class Cs314FormatterTest {
             import java.util.ArrayList;
             import java.util.List;
 
+            // CS314F: On
             class Sample {
                 // Builds the names.
                 List<String> names() {
@@ -225,6 +234,7 @@ public class Cs314FormatterTest {
             // Course header.
             import java.util.ArrayList;
 
+            // CS314F: On
             class Sample {
                 // Stores the doubled value and the items.
                 void run() {
@@ -246,6 +256,7 @@ public class Cs314FormatterTest {
     public void reportsBreakLengthMagicCommentAndLambda() throws Exception {
         String broken = format("""
             // Course header.
+            // CS314F: On
             class Sample {
                 // Stops immediately.
                 void run() {
@@ -261,9 +272,10 @@ public class Cs314FormatterTest {
         for (int i = 0; i < 26; i++) {
             body.append("        int value").append(i).append(" = 0;\n");
         }
-        String lengthy = format("// Course header.\nclass Sample {\n    // Fills the locals.\n    void run() {\n"
-                + body
-                + "    }\n}\n");
+        String lengthy =
+                format("// Course header.\n// CS314F: On\nclass Sample {\n    // Fills the locals.\n    void run() {\n"
+                        + body
+                        + "    }\n}\n");
         assertThat(diagnostics(lengthy)).contains("method is longer than 25 lines");
         assertThatThrownBy(() -> formatter.formatSourceAndFixImports(lengthy))
                 .isInstanceOf(FormatterException.class)
@@ -271,6 +283,7 @@ public class Cs314FormatterTest {
 
         String magic = format("""
             // Course header.
+            // CS314F: On
             class Sample {
                 // Stores five.
                 void run() {
@@ -282,6 +295,7 @@ public class Cs314FormatterTest {
 
         String uncommented = format("""
             // Course header.
+            // CS314F: On
             class Sample {
                 void run() {}
             }
@@ -290,6 +304,7 @@ public class Cs314FormatterTest {
 
         String lambda = format("""
             // Course header.
+            // CS314F: On
             class Sample {
                 // Builds a task.
                 void run() {
@@ -354,6 +369,7 @@ public class Cs314FormatterTest {
     public void commandLineExitsNonZeroWhenDiagnosticsRemain() throws Exception {
         String input = """
             // Course header.
+            // CS314F: On
             class Sample {
                 // Stops immediately.
                 void run() {
@@ -376,6 +392,7 @@ public class Cs314FormatterTest {
 
         String clean = """
             // Course header.
+            // CS314F: On
             class Sample {
                 // Does nothing.
                 void run() {}
@@ -389,6 +406,185 @@ public class Cs314FormatterTest {
                 new ByteArrayInputStream(clean.getBytes(UTF_8)));
         assertThat(cleanMain.format("--palantir", "-")).isEqualTo(0);
         assertThat(cleanErr.toString()).isEmpty();
+    }
+
+    @Test
+    public void hygieneAppliesOnlyToTheMarkedConstruct() throws Exception {
+        String statements = format("""
+            // Course header.
+            class Holder {
+                // Stores the values.
+                void run() {
+                    // CS314F: On
+                    int value = 5;
+                    int other = 5;
+                    /* CS314F: On */
+                    for (int i = 0; i < 5; i++) {
+                        break;
+                    }
+                    int afterLoop = 5;
+                }
+            }
+            """);
+        String statementDiagnostics = diagnostics(statements);
+        assertThat(statements).contains("for (int i = 0; i < 5; i++) {");
+        assertThat(hasDiagnostic(statementDiagnostics, lineNumber(statements, "int value = 5;"), "magic number 5"))
+                .isTrue();
+        assertThat(hasDiagnostic(statementDiagnostics, lineNumber(statements, "int other = 5;"), "magic number 5"))
+                .isFalse();
+        assertThat(hasDiagnostic(
+                        statementDiagnostics, lineNumber(statements, "for (int i = 0; i < 5; i++)"), "magic number 5"))
+                .isTrue();
+        assertThat(occurrences(statementDiagnostics, "break is not allowed")).isEqualTo(1);
+        assertThat(hasDiagnostic(statementDiagnostics, lineNumber(statements, "int afterLoop = 5;"), "magic number 5"))
+                .isFalse();
+
+        String control = format("""
+            // Course header.
+            class Holder {
+                // Runs both loops.
+                void run(boolean ready) {
+                    // CS314F: On
+                    if (ready)
+                        break;
+                    while (true)
+                        break;
+                }
+            }
+            """);
+        assertThat(control).contains("if (ready) {");
+        assertThat(control).contains("while (true) {");
+        String controlDiagnostics = diagnostics(control);
+        assertThat(occurrences(controlDiagnostics, "break is not allowed")).isEqualTo(1);
+        assertThat(hasDiagnostic(controlDiagnostics, lineNumber(control, "break;"), "break is not allowed"))
+                .isTrue();
+        assertThat(hasDiagnostic(
+                        controlDiagnostics,
+                        lineNumberAt(control, control.lastIndexOf("break;")),
+                        "break is not allowed"))
+                .isFalse();
+
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < 26; i++) {
+            body.append("        int value").append(i).append(" = 0;\n");
+        }
+        String methods = format("// Course header.\nclass Holder {\n"
+                + "    // CS314F: On\n"
+                + "    // Fills the checked locals.\n"
+                + "    void checked() {\n"
+                + body
+                + "    }\n\n"
+                + "    // Fills the skipped locals.\n"
+                + "    void skipped() {\n"
+                + body
+                + "    }\n}\n");
+        assertThat(occurrences(diagnostics(methods), "method is longer than 25 lines"))
+                .isEqualTo(1);
+        assertThat(hasDiagnostic(
+                        diagnostics(methods), lineNumber(methods, "void checked()"), "method is longer than 25 lines"))
+                .isTrue();
+
+        String classes = format("""
+            // Course header.
+            // CS314F: On
+            class Checked {
+                void run() {
+                    while (true) {
+                        break;
+                    }
+                }
+            }
+
+            class Skipped {
+                void run() {
+                    while (true) {
+                        break;
+                    }
+                }
+            }
+            """);
+        assertThat(occurrences(diagnostics(classes), "break is not allowed")).isEqualTo(1);
+        int checkedBreak = classes.indexOf("break;");
+        assertThat(hasDiagnostic(diagnostics(classes), lineNumberAt(classes, checkedBreak), "break is not allowed"))
+                .isTrue();
+        assertThat(hasDiagnostic(
+                        diagnostics(classes),
+                        lineNumberAt(classes, classes.lastIndexOf("break;")),
+                        "break is not allowed"))
+                .isFalse();
+
+        String separated = format("""
+            // Course header.
+            class Holder {
+                // Stores the values.
+                void run() {
+                    // CS314F: On
+                    int value = 1;
+                    int other = 5;
+                }
+            }
+            """);
+        assertThat(diagnostics(separated)).doesNotContain("magic number 5");
+
+        formatter.formatSourceAndFixImports("""
+            // Course header.
+            class Holder {
+                // Stores five.
+                void run() {
+                    int value = 5;
+                }
+            }
+            """);
+        assertThatThrownBy(() -> formatter.formatSourceAndFixImports("""
+            // Course header.
+            class Holder {
+                // Stores five.
+                void run() {
+                    // CS314F: On
+                    int value = 5;
+                }
+            }
+            """))
+                .isInstanceOf(FormatterException.class)
+                .hasMessageContaining("magic number 5");
+    }
+
+    private static int occurrences(String text, String needle) {
+        int found = 0;
+        int from = 0;
+        while (from <= text.length()) {
+            int at = text.indexOf(needle, from);
+            if (at < 0) {
+                return found;
+            }
+            found++;
+            from = at + needle.length();
+        }
+        return found;
+    }
+
+    private static boolean hasDiagnostic(String diagnostics, int line, String message) {
+        String exact = line + ": " + message;
+        for (String entry : diagnostics.split("\n", -1)) {
+            if (entry.equals(exact)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int lineNumber(String source, String snippet) {
+        return lineNumberAt(source, source.indexOf(snippet));
+    }
+
+    private static int lineNumberAt(String source, int index) {
+        int line = 1;
+        for (int i = 0; i < index; i++) {
+            if (source.charAt(i) == '\n') {
+                line++;
+            }
+        }
+        return line;
     }
 
     private String format(String input) throws FormatterException {
