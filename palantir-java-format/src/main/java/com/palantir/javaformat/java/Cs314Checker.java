@@ -548,15 +548,12 @@ final class Cs314Checker {
                 }
                 return;
             }
-            TreePath parent = getCurrentPath().getParentPath();
-            boolean field = parent != null && parent.getLeaf() instanceof ClassTree;
             Set<Modifier> flags = node.getModifiers().getFlags();
-            if (field && flags.contains(Modifier.STATIC) && flags.contains(Modifier.FINAL)) {
-                if (!SCREAMING.matcher(name).matches()) {
-                    diag(node, "constant should be SCREAMING_SNAKE_CASE: " + name);
-                }
+            boolean isFinal = flags.contains(Modifier.FINAL);
+            if (isFinal && SCREAMING.matcher(name).matches()) {
                 return;
             }
+            TreePath parent = getCurrentPath().getParentPath();
             if (name.length() == 1) {
                 boolean catchParameter = parent != null && parent.getLeaf() instanceof CatchTree;
                 if (!(ONE_LETTER.contains(name) || (catchParameter && name.equals("e")))) {
@@ -564,9 +561,14 @@ final class Cs314Checker {
                 }
                 return;
             }
-            if (!CAMEL.matcher(name).matches()) {
-                diag(node, "name should be camelCase: " + name);
+            if (CAMEL.matcher(name).matches()) {
+                return;
             }
+            diag(
+                    node,
+                    isFinal
+                            ? "name should be camelCase or SCREAMING_CASE: " + name
+                            : "name should be camelCase: " + name);
         }
 
         private void checkComment(MethodTree method) {

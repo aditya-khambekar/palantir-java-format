@@ -318,6 +318,55 @@ public class Cs314FormatterTest {
     }
 
     @Test
+    public void finalNamesAcceptCamelCaseOrScreamingCase() throws Exception {
+        String accepted = format("""
+            // Course header.
+            // CS314F: On
+            class Sample {
+                private static final int MAX_SIZE = 1;
+                private static final int maxSize = 1;
+                private final int limit;
+                private final int UPPER_BOUND;
+
+                // Stores both styles.
+                void run(final int maxCount, final int MIN_COUNT) {
+                    final int localLimit = 1;
+                    final int LOCAL_LIMIT = 1;
+                    final int i = 1;
+                    int plain = 1;
+                }
+            }
+            """);
+        assertThat(diagnostics(accepted)).isEmpty();
+
+        String rejected = format("""
+            // Course header.
+            // CS314F: On
+            class Sample {
+                private static final int Bad_Name = 1;
+                private final int Also_Bad;
+
+                // Stores a bad local.
+                void run() {
+                    final int Not_Final_Style = 1;
+                    int ALSO_BAD = 1;
+                }
+
+                enum Shade {
+                    red
+                }
+            }
+            """);
+        String rejectedDiagnostics = diagnostics(rejected);
+        assertThat(rejectedDiagnostics).contains("name should be camelCase or SCREAMING_CASE: Bad_Name");
+        assertThat(rejectedDiagnostics).contains("name should be camelCase or SCREAMING_CASE: Also_Bad");
+        assertThat(rejectedDiagnostics).contains("name should be camelCase or SCREAMING_CASE: Not_Final_Style");
+        assertThat(rejectedDiagnostics).contains("name should be camelCase: ALSO_BAD");
+        assertThat(rejectedDiagnostics).doesNotContain("SCREAMING_CASE: ALSO_BAD");
+        assertThat(rejectedDiagnostics).contains("constant should be SCREAMING_SNAKE_CASE: red");
+    }
+
+    @Test
     public void partialRangeDoesNotRewrite() throws Exception {
         String input = """
             package demo;
