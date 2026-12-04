@@ -261,11 +261,34 @@ public final class Formatter {
      *
      * @param input the input string
      * @return the output string
-     * @throws FormatterException if the input string cannot be parsed
+     * @throws FormatterException if the input string cannot be parsed, or {@link
+     *     JavaFormatterOptions.Style#CS314} hygiene findings remain
      * @see <a href="https://google.github.io/styleguide/javaguide.html#s3.3.3-import-ordering-and-spacing">Google Java
      * Style Guide - 3.3.3 Import ordering and spacing</a>
      */
     public String formatSourceAndFixImports(String input) throws FormatterException {
+        String formatted = formatSourceFixingImports(input);
+        if (options.style() == JavaFormatterOptions.Style.CS314) {
+            ImmutableList<Cs314Diagnostic> findings = Cs314Checker.check(formatted);
+            if (!findings.isEmpty()) {
+                StringBuilder message = new StringBuilder();
+                for (Cs314Diagnostic finding : findings) {
+                    if (message.length() > 0) {
+                        message.append('\n');
+                    }
+                    message.append(finding);
+                }
+                throw new FormatterException(message.toString());
+            }
+        }
+        return formatted;
+    }
+
+    /**
+     * Same formatting as {@link #formatSourceAndFixImports}, without failing on CS 314 findings. The CLI reports those
+     * findings after the formatted text is produced, and the IDE still applies the edit.
+     */
+    String formatSourceFixingImports(String input) throws FormatterException {
         if (options.style() == JavaFormatterOptions.Style.CS314) {
             input = Cs314Rewriter.rewrite(input);
         }
@@ -313,7 +336,7 @@ public final class Formatter {
     public ImmutableList<Replacement> getFormatReplacements(String input, Collection<Range<Integer>> characterRanges)
             throws FormatterException {
         if (options.style() == JavaFormatterOptions.Style.CS314 && coversWholeFile(input, characterRanges)) {
-            String formatted = formatSourceAndFixImports(input);
+            String formatted = formatSourceFixingImports(input);
             if (formatted.equals(input)) {
                 return ImmutableList.of();
             }

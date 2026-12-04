@@ -18,6 +18,7 @@ package com.palantir.javaformat.java;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Range;
@@ -264,6 +265,9 @@ public class Cs314FormatterTest {
                 + body
                 + "    }\n}\n");
         assertThat(diagnostics(lengthy)).contains("method is longer than 25 lines");
+        assertThatThrownBy(() -> formatter.formatSourceAndFixImports(lengthy))
+                .isInstanceOf(FormatterException.class)
+                .hasMessageContaining("method is longer than 25 lines");
 
         String magic = format("""
             // Course header.
@@ -388,8 +392,8 @@ public class Cs314FormatterTest {
     }
 
     private String format(String input) throws FormatterException {
-        String once = formatter.formatSourceAndFixImports(input);
-        String twice = formatter.formatSourceAndFixImports(once);
+        String once = formatter.formatSourceFixingImports(input);
+        String twice = formatter.formatSourceFixingImports(once);
         assertThat(twice).isEqualTo(once);
         return once;
     }

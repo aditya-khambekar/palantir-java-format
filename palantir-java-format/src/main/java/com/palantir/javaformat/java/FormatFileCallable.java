@@ -104,7 +104,7 @@ class FormatFileCallable implements Callable<String> {
         boolean wholeFile =
                 !parameters.isSelection() && parameters.characterRanges().isEmpty();
         if (wholeFile && options.style() == JavaFormatterOptions.Style.CS314) {
-            return formatter.formatSourceAndFixImports(input);
+            return formatter.formatSourceFixingImports(input);
         }
         String formatted = formatter.formatSource(input, characterRanges(input).asRanges());
         formatted = fixImports(formatted);
