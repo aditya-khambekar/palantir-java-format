@@ -367,6 +367,49 @@ public class Cs314FormatterTest {
     }
 
     @Test
+    public void javaDocAboveTheMarkerDocumentsTheMethod() throws Exception {
+        String formatted = format("""
+            // Course header.
+            class Sample {
+                /**
+                 * pre: value is non-negative.
+                 * post: returns the same value.
+                 *
+                 * @param value the input
+                 * @return the same value
+                 */
+                // CS314F: On
+                public int keep(int value) {
+                    return value;
+                }
+
+                /**
+                 * @param value the input
+                 * @return the same value
+                 */
+                // CS314F: On
+                public int passThrough(int value) {
+                    return value;
+                }
+            }
+            """);
+
+        assertThat(formatted.indexOf("/**")).isLessThan(formatted.indexOf("CS314F: On"));
+        assertThat(formatted.indexOf("CS314F: On")).isLessThan(formatted.indexOf("public int keep"));
+        assertThat(diagnostics(formatted)).isEmpty();
+
+        String markerOnly = format("""
+            // Course header.
+            // CS314F: On
+            class Sample {
+                // CS314F: On
+                void run() {}
+            }
+            """);
+        assertThat(diagnostics(markerOnly)).contains("method is missing a comment");
+    }
+
+    @Test
     public void partialRangeDoesNotRewrite() throws Exception {
         String input = """
             package demo;

@@ -701,8 +701,15 @@ final class Cs314Checker {
                 return null;
             }
             int index = position;
-            while (index > 0 && Character.isWhitespace(source.charAt(index - 1))) {
-                index--;
+            while (true) {
+                while (index > 0 && Character.isWhitespace(source.charAt(index - 1))) {
+                    index--;
+                }
+                int markerStart = markerCommentStart(index);
+                if (markerStart < 0) {
+                    break;
+                }
+                index = markerStart;
             }
             if (index == 0) {
                 return null;
@@ -729,6 +736,36 @@ final class Cs314Checker {
                 lineStart = previousStart;
             }
             return source.substring(lineStart, index);
+        }
+
+        /** Start of a comment that is only {@code CS314F: On}, or -1 when the comment is documentation. */
+        private int markerCommentStart(int index) {
+            if (index < 2) {
+                return -1;
+            }
+            if (source.charAt(index - 1) == '/' && source.charAt(index - 2) == '*') {
+                int open = source.lastIndexOf("/*", index - 2);
+                if (open >= 0 && isOnlyMarker(source.substring(open + 2, index - 2))) {
+                    return open;
+                }
+                return -1;
+            }
+            int lineStart = source.lastIndexOf('\n', index - 1);
+            lineStart = lineStart < 0 ? 0 : lineStart + 1;
+            String line = source.substring(lineStart, index).trim();
+            if (line.startsWith("//") && isOnlyMarker(line.substring(2))) {
+                return lineStart;
+            }
+            return -1;
+        }
+
+        private static boolean isOnlyMarker(String body) {
+            return body.contains(CHECK_MARKER)
+                    && body.replace(CHECK_MARKER, "")
+                            .replace("*", "")
+                            .replace("/", "")
+                            .trim()
+                            .isEmpty();
         }
 
         private static boolean isVoid(MethodTree method) {
